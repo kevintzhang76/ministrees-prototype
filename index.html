@@ -1,0 +1,134 @@
+<!doctype html>
+<!-- Throwaway prototype: it shows behavior and nothing here becomes app code.
+     Screens: <section class="screen" data-screen="id" data-title="Title">, with data-tab="Label" for a tab.
+     Actions on any element:
+       data-go="screen"   open a screen (add data-id="…" to pass an item)
+       data-back          go back
+       data-sheet="id"    open <div class="sheet" id="id">      data-close   close it
+       data-toast="text"  show a short message                  data-act="name"  run Proto.act.name (screens.js)
+     Phone and web: data-only="phone" or data-only="web" on a screen or any part of one shows it there only,
+       such as a list on the phone and <table class="table"> on the web. class="columns" sets parts side by side.
+     States: wrap parts of a screen in data-when="ready", "empty", "loading" or "error". -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#eef1f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10161b" media="(prefers-color-scheme: dark)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="data:,">
+  <title>Ministrees</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="shell.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <aside id="panel" aria-label="Prototype controls"></aside>
+  <div id="device">
+    <div id="app">
+
+      <section class="screen" data-screen="team" data-title="Your team" data-tab="Team">
+        <div data-when="ready">
+          <div id="next-step"></div>
+          <div id="chart"></div>
+          <form class="card add-row" data-act="addPerson">
+            <h2>Add someone</h2>
+            <div class="fields">
+              <label class="field">Name <input id="add-name" name="name" autocomplete="off" autocapitalize="words" inputmode="text" enterkeyhint="next" required></label>
+              <label class="field">Role or title <input name="role" autocomplete="off" inputmode="text" enterkeyhint="next" placeholder="Not sure is fine"></label>
+              <label class="field">Reports to <select name="boss" id="add-boss" autocomplete="off"></select></label>
+              <button class="button" type="submit">Add</button>
+            </div>
+          </form>
+        </div>
+        <div data-when="empty" class="start">
+          <h2>Find out who owns what on your staff</h2>
+          <p>List your paid staff, say who does what as best you know, then let each person answer a few questions. You'll see what nobody owns, what two people own, and who is doing work that doesn't suit them.</p>
+          <form class="card" data-act="start">
+            <label class="field">Church name <input name="church" autocomplete="off" autocapitalize="words" inputmode="text" enterkeyhint="next" required></label>
+            <label class="field">Your name <input name="name" autocomplete="off" autocapitalize="words" inputmode="text" enterkeyhint="next" required></label>
+            <label class="field">Your role <input name="role" autocomplete="off" inputmode="text" enterkeyhint="done" value="Lead pastor" required></label>
+            <button class="button" type="submit">Start with my team</button>
+            <button class="button quiet" type="button" data-act="example">See a finished example</button>
+          </form>
+          <p class="muted">This is a prototype. What you type stays in this browser tab and disappears when you reload.</p>
+        </div>
+        <div data-when="loading" class="skeleton" aria-label="Loading"><i></i><i></i><i></i></div>
+        <div data-when="error" class="message">
+          <h2>Couldn't load your team</h2>
+          <p>Check your connection, then try again.</p>
+          <button class="button" data-act="retry">Try again</button>
+        </div>
+      </section>
+
+      <section class="screen" data-screen="duties" data-title="Who does what" data-tab="Who does what">
+        <div data-when="ready">
+          <p class="lead">Pick the one person who owns each of these today. Go with your first thought. "Not sure" is a useful answer.</p>
+          <div id="duty-list"></div>
+          <form class="card add-row" data-act="addDuty">
+            <h2>Add something your church does</h2>
+            <div class="fields">
+              <label class="field">What is it? <input name="name" autocomplete="off" inputmode="text" enterkeyhint="next" required></label>
+              <label class="field">Mostly takes <select name="gift" id="add-gift" autocomplete="off"></select></label>
+              <button class="button" type="submit">Add</button>
+            </div>
+          </form>
+          <div class="footbar"><span id="duty-progress" role="status"></span><span class="footbar-actions" id="duty-actions"></span></div>
+        </div>
+        <div data-when="empty" class="message">
+          <h2>Add your team first</h2>
+          <p>You need at least one other person before you can say who does what.</p>
+          <button class="button" data-go="team">Go to your team</button>
+        </div>
+      </section>
+
+      <section class="screen" data-screen="interview" data-title="Staff questions">
+        <div id="interview-body"></div>
+      </section>
+
+      <section class="screen" data-screen="results" data-title="Results" data-tab="Results">
+        <div data-when="ready" id="results-body"></div>
+        <div data-when="empty" class="message">
+          <h2>No answers yet</h2>
+          <p>Results appear once someone on your team has answered the questions.</p>
+          <button class="button" data-go="team">Go to your team</button>
+        </div>
+        <div data-when="loading" class="skeleton" aria-label="Loading"><i></i><i></i><i></i></div>
+        <div data-when="error" class="message">
+          <h2>Couldn't work out your results</h2>
+          <p>Everyone's answers are safe. Try again in a moment.</p>
+          <button class="button" data-act="retry">Try again</button>
+        </div>
+      </section>
+
+      <section class="screen" data-screen="role" data-title="Role">
+        <div id="role-body"></div>
+      </section>
+
+      <section class="screen" data-screen="next" data-title="Get started">
+        <div id="next-body"></div>
+      </section>
+
+      <div class="sheet" id="edit-person" role="dialog" aria-modal="true" aria-label="Edit person">
+        <h2>Edit person</h2>
+        <form data-act="savePerson" id="edit-form">
+          <label class="field">Name <input name="name" autocomplete="off" autocapitalize="words" inputmode="text" enterkeyhint="next" required></label>
+          <label class="field">Role or title <input name="role" autocomplete="off" inputmode="text" enterkeyhint="done"></label>
+          <label class="field" id="edit-boss-field">Reports to <select name="boss" autocomplete="off"></select></label>
+          <button class="button" type="submit">Save</button>
+          <button class="button quiet" type="button" data-close>Cancel</button>
+          <button class="button quiet danger" type="button" id="remove-person" data-act="removePerson">Remove from team</button>
+        </form>
+      </div>
+
+    </div>
+  </div>
+  <script src="config.js"></script>
+  <script src="shell.js"></script>
+  <script src="screens.js"></script>
+</body>
+</html>

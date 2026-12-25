@@ -1,0 +1,35 @@
+/* The look, in one place. spec-architect takes the design system from this file only. */
+:root {
+  --accent: #1d4f73;
+  --on-accent: #ffffff;
+  --bg: #eef1f3;
+  --surface: #ffffff;
+  --text: #17222b;
+  --muted: #55626e;
+  --line: #d3dadf;
+  --danger: #b3261e;
+  --gap: #a63d14;
+  --overlap: #7d5800;
+  --differ: #5a4796;
+  --fit: #1a6a5c;
+  --radius: 10px;
+  --space: 16px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --accent: #8cc4ea;
+    --on-accent: #0a2233;
+    --bg: #10161b;
+    --surface: #1a232a;
+    --text: #eef2f5;
+    --muted: #a3b0bb;
+    --line: #33404a;
+    --danger: #ff8a80;
+    --gap: #ff9d73;
+    --overlap: #ecc05c;
+    --differ: #b9a8f2;
+    --fit: #6fd0bd;
+  }
+}
