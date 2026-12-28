@@ -20,17 +20,27 @@ select { appearance: auto; }
 .start h2 { font-size: 1.7em; margin-bottom: 10px; }
 .start .card { margin: 20px 0 14px; padding: 22px; }
 
-/* Org chart: the leader on top, one column per direct report, their people underneath */
-.chart { margin: 14px 0 30px; }
-.chart ul { list-style: none; margin: 0; padding: 0; }
-.chart-top { width: min(320px, 100%); }
-.chart-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 18px; align-items: start; margin: 0 0 0 20px !important; padding: 18px 0 0 18px !important; border-left: 2px solid var(--line); }
-.chart li ul { margin-left: 16px; padding-left: 12px; border-left: 2px solid var(--line); }
-.chart li li { padding-top: 10px; }
-.person { display: flex; flex-direction: column; padding: 8px 14px 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: 15px; overflow-wrap: anywhere; }
-.person-name { min-height: 44px; padding: 0; background: none; border: 0; text-align: left; font-size: 17px; font-weight: 600; }
+/* Org chart: the leader in the middle on top, and a line from each leader into the top of every box below */
+.chart { --branch: color-mix(in srgb, var(--muted) 65%, var(--bg)); --drop: 24px; margin: 14px 0 30px; padding-bottom: 8px; overflow-x: auto; }
+.chart ul { display: flex; justify-content: center; list-style: none; margin: 0; padding: 0; }
+.chart .tree { width: max-content; min-width: 100%; }
+.chart li { position: relative; display: flex; flex-direction: column; align-items: center; }
+.chart li ul { position: relative; padding-top: var(--drop); }
+.chart li ul::before { content: ""; position: absolute; top: 0; left: 50%; height: var(--drop); border-left: 2px solid var(--branch); transform: translateX(-1px); }
+.chart li li { padding-top: var(--drop); }
+.chart li li::before, .chart li li::after { content: ""; position: absolute; top: 0; height: var(--drop); width: 50%; }
+.chart li li::before { left: 0; border-top: 2px solid var(--branch); }
+.chart li li::after { left: calc(50% - 1px); width: calc(50% + 1px); border-top: 2px solid var(--branch); border-left: 2px solid var(--branch); }
+.chart li li:first-child::before { border-top: 0; }
+.chart li li:last-child::after { border-top: 0; }
+.chart-hint { margin: 4px 0 0; }
+.person { display: flex; flex-direction: column; align-items: center; width: var(--box, 180px); margin: 0 6px; padding: 6px 8px 4px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); font-size: 15px; line-height: 1.3; text-align: center; overflow-wrap: break-word; }
+.person > * { max-width: 100%; }
+.tree > li > .person { width: max(var(--box, 180px), 200px); border: 2px solid var(--accent); }
+.person-name { min-height: 44px; padding: 0; background: none; border: 0; font-size: 17px; font-weight: 600; line-height: 1.2; }
+.person .link { text-align: center; }
 .person-name:hover { text-decoration: underline; }
-.person-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; }
+.person-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 14px; }
 .person-foot > .muted { flex-basis: 100%; margin-top: 4px; }
 .done { color: var(--fit); font-weight: 600; }
 
@@ -93,9 +103,10 @@ blockquote { margin: 0 0 18px; padding: 2px 0 2px 14px; border-left: 3px solid v
 
 @media (max-width: 859px) {
   .finding { grid-template-columns: minmax(0, 1fr); }
-  .chart-row { margin-left: 6px !important; padding-left: 12px !important; }
 }
 .scroll:has(> .start:not([hidden])) .large-title { display: none; }
 body.web .screen[data-screen="interview"] .bar { max-width: 804px; }
 #results-body > section { margin: 34px 0; }
 #results-body > section > h2 { margin-bottom: 10px; }
+/* A wide window is there for the org chart */
+body.web .screen[data-screen="team"] :is(.bar, .scroll) { max-width: 1600px; }

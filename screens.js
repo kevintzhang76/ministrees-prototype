@@ -32,8 +32,8 @@ const DUTIES = [
 ];
 const newDuties = () => DUTIES.map(([id, area, name, gift, good]) => ({ id, area, name, gift, good, owner: "" }));
 
-const db = { church: "", people: [], duties: newDuties(), decisions: {}, pick: "" };
-Proto.data(db);
+const db = { church: "", people: [], duties: newDuties(), decisions: {}, pick: "", iv: null };
+const cameBack = Proto.data(db);
 
 // ---- Small helpers ----
 const $id = (x) => document.getElementById(x);
@@ -143,7 +143,7 @@ function nextStep() {
 }
 function box(p) {
   const n = active().filter((d) => (finalOwner(d) ?? person(d.owner)) === p).length;
-  return `<div class="person">
+  return `<div class="person" data-person="${h(p.id)}">
     <button class="person-name" data-go="role" data-id="${h(p.id)}">${h(p.name)}</button>
     <span class="muted">${h(p.role || "No title yet")}${isYou(p) ? " (you)" : ""}</span>
     <span class="person-foot"><span class="muted">Owns ${things(n)}</span>
@@ -153,12 +153,29 @@ function box(p) {
 const under = (p) => db.people.filter((x) => x.boss === p.id);
 const branch = (p) => `<li>${box(p)}${under(p).length ? `<ul>${under(p).map(branch).join("")}</ul>` : ""}</li>`;
 
+// Boxes get as wide as the room allows. A chart that still doesn't fit scrolls sideways, starting at the leader.
+const ends = (p) => under(p).reduce((n, x) => n + ends(x), 0) || 1;
+let newest = null; // the person just added, so that their box is in view
+function fitChart(before) {
+  const chart = $id("chart").querySelector(".chart");
+  if (!chart?.clientWidth || !leader()) return;
+  chart.style.setProperty("--box", `${Math.max(144, Math.min(210, Math.floor(chart.clientWidth / ends(leader())) - 12))}px`);
+  const wide = chart.scrollWidth > chart.clientWidth + 1;
+  $id("chart").querySelector(".chart-hint").hidden = !wide;
+  const middle = (id) => { const b = chart.querySelector(`[data-person="${id}"]`).getBoundingClientRect(); return chart.scrollLeft + b.left + b.width / 2 - chart.getBoundingClientRect().left - chart.clientWidth / 2; };
+  chart.scrollLeft = newest && person(newest) ? middle(newest) : before ?? middle(leader().id);
+  newest = null;
+}
+addEventListener("resize", () => fitChart());
+
 Proto.screen("team", () => {
   if (!db.people.length) return "empty";
   const s = nextStep(), top = leader();
   $id("next-step").innerHTML = `<div class="nextstep"><p>${h(s.text)}</p>${s.action}</div>`;
-  $id("chart").innerHTML = `<h2>${h(db.church)}</h2><div class="chart"><div class="chart-top">${box(top)}</div>
-    ${under(top).length ? `<ul class="chart-row">${under(top).map(branch).join("")}</ul>` : ""}</div>`;
+  const before = $id("chart").querySelector(".chart")?.scrollLeft;
+  $id("chart").innerHTML = `<h2>${h(db.church)}</h2><p class="muted chart-hint">Your chart is wider than this window. Scroll it sideways to see everyone.</p>
+    <div class="chart"><ul class="tree">${branch(top)}</ul></div>`;
+  setTimeout(() => fitChart(before), 0);
   const keep = $id("add-boss").value;
   $id("add-boss").innerHTML = options(db.people, person(keep) ? keep : top.id);
   return "ready";
@@ -171,7 +188,8 @@ Proto.act.start = ({ form }) => {
 };
 Proto.act.addPerson = ({ form }) => {
   if (!form.name.trim()) return Proto.toast("Add a name");
-  db.people.push({ id: uid(), name: form.name.trim(), role: form.role.trim(), boss: form.boss, answers: null });
+  newest = uid();
+  db.people.push({ id: newest, name: form.name.trim(), role: form.role.trim(), boss: form.boss, answers: null });
   setTimeout(() => $id("add-name").focus(), 0);
 };
 let editing = null;
@@ -235,32 +253,32 @@ Proto.act.addDuty = ({ form }) => {
 };
 
 // ---- Staff questions ----
-let iv = null;
+// Plain lists, so that a reload brings half-finished answers back.
 const checks = (name, items, picked) => `<div class="checks">${items.map(([v, label]) => `
-  <label class="check"><input type="checkbox" data-iv="${name}" value="${h(v)}"${picked.has(v) ? " checked" : ""}><span>${h(label)}</span></label>`).join("")}</div>`;
+  <label class="check"><input type="checkbox" data-iv="${name}" value="${h(v)}"${picked.includes(v) ? " checked" : ""}><span>${h(label)}</span></label>`).join("")}</div>`;
 function step(p) {
   const boss = leader(), gifts = Object.entries(GIFTS).map(([k, v]) => [k, cap(v)]);
   const areas = [...new Set(active().map((d) => d.area))];
   return [
     { title: `Hi ${short(p)}. Four questions about your work.`, next: "Start", body: `<p>It takes about five minutes. There are no wrong answers, and this isn't a performance review.</p><p>${isYou(p) ? "Answer for yourself, as you'd want your staff to." : `${h(boss.name)} will see your answers.`}</p>` },
-    { title: "Which of these do you own?", next: "Next", body: `<p>If it goes wrong, you're the one people come to. Leave out things you only help with.</p>${areas.map((a) => `<h3>${h(a)}</h3>${checks("owns", active().filter((d) => d.area === a).map((d) => [d.id, d.name]), iv.owns)}`).join("")}
-      <label class="field other">Something else you own that isn't here <input data-iv-text="other" value="${h(iv.other)}" autocomplete="off" inputmode="text" enterkeyhint="next"></label>` },
-    { title: "Think of a really good week at work. What were you doing?", next: "Next", body: `<p>Pick up to three.</p>${checks("likes", gifts, iv.likes)}` },
-    { title: "What wears you out, even when you do it well?", next: "Next", body: `<p>Pick up to three.</p>${checks("drains", gifts, iv.drains)}` },
-    { title: "Where do you get stuck waiting, or wonder whose job something is?", next: "Finish", body: `<p>A recent example helps most. You can leave this blank.</p><label class="field">Your answer <textarea data-iv-text="stuck" rows="5" autocomplete="off" inputmode="text" enterkeyhint="done">${h(iv.stuck)}</textarea></label>` },
-  ][iv.step];
+    { title: "Which of these do you own?", next: "Next", body: `<p>If it goes wrong, you're the one people come to. Leave out things you only help with.</p>${areas.map((a) => `<h3>${h(a)}</h3>${checks("owns", active().filter((d) => d.area === a).map((d) => [d.id, d.name]), db.iv.owns)}`).join("")}
+      <label class="field other">Something else you own that isn't here <input data-iv-text="other" value="${h(db.iv.other)}" autocomplete="off" inputmode="text" enterkeyhint="next"></label>` },
+    { title: "Think of a really good week at work. What were you doing?", next: "Next", body: `<p>Pick up to three.</p>${checks("likes", gifts, db.iv.likes)}` },
+    { title: "What wears you out, even when you do it well?", next: "Next", body: `<p>Pick up to three.</p>${checks("drains", gifts, db.iv.drains)}` },
+    { title: "Where do you get stuck waiting, or wonder whose job something is?", next: "Finish", body: `<p>A recent example helps most. You can leave this blank.</p><label class="field">Your answer <textarea data-iv-text="stuck" rows="5" autocomplete="off" inputmode="text" enterkeyhint="done">${h(db.iv.stuck)}</textarea></label>` },
+  ][db.iv.step];
 }
 Proto.screen("interview", ({ id }) => {
   const p = person(id) ?? leader();
   if (!p) { $id("interview-body").innerHTML = '<div class="message"><h2>Add your team first</h2><p>Then each person can answer.</p><button class="button" data-go="team">Go to your team</button></div>'; return; }
-  if (iv?.id !== p.id) iv = { id: p.id, step: 0, owns: new Set(p.answers?.owns), likes: new Set(p.answers?.likes), drains: new Set(p.answers?.drains), other: "", stuck: p.answers?.stuck ?? "" };
-  if (iv.step === 5) {
+  if (db.iv?.id !== p.id) db.iv = { id: p.id, step: 0, owns: [...(p.answers?.owns ?? [])], likes: [...(p.answers?.likes ?? [])], drains: [...(p.answers?.drains ?? [])], other: "", stuck: p.answers?.stuck ?? "" };
+  if (db.iv.step === 5) {
     $id("interview-body").innerHTML = `<div class="question"><h2 tabindex="-1">Thank you, ${h(short(p))}.</h2><p>${isYou(p) ? "Your answers are in." : `Your answers are in. ${h(boss().name)} will talk with you before anything about your role changes.`}</p><button class="button" data-act="ivClose">${isYou(p) ? "Back to your team" : `Hand it back to ${h(short(boss()))}`}</button></div>`;
     return;
   }
   const s = step(p);
-  $id("interview-body").innerHTML = `<div class="question">${iv.step ? `<p class="muted">Question ${iv.step} of 4</p>` : ""}<h2 tabindex="-1">${h(s.title)}</h2>${s.body}
-    <div class="question-foot"><button class="button" data-act="ivNext">${s.next}</button>${iv.step ? '<button class="button quiet" data-act="ivBack">Previous question</button>' : ""}</div></div>`;
+  $id("interview-body").innerHTML = `<div class="question">${db.iv.step ? `<p class="muted">Question ${db.iv.step} of 4</p>` : ""}<h2 tabindex="-1">${h(s.title)}</h2>${s.body}
+    <div class="question-foot"><button class="button" data-act="ivNext">${s.next}</button>${db.iv.step ? '<button class="button quiet" data-act="ivBack">Previous question</button>' : ""}</div></div>`;
 });
 const boss = () => leader();
 const settle = () => setTimeout(() => {
@@ -268,21 +286,21 @@ const settle = () => setTimeout(() => {
   $id("interview-body").querySelector("h2")?.focus({ preventScroll: true });
 }, 0);
 Proto.act.ivNext = () => {
-  if (iv.step === 4) {
-    const p = person(iv.id), extra = iv.other.trim();
+  if (db.iv.step === 4) {
+    const p = person(db.iv.id), extra = db.iv.other.trim();
     if (extra) {
       const d = { id: uid(), area: "Added by staff", name: cap(extra), gift: null, good: "", owner: "unsure" };
       db.duties.push(d);
-      iv.owns.add(d.id);
-      iv.other = "";
+      db.iv.owns.push(d.id);
+      db.iv.other = "";
     }
-    p.answers = { owns: [...iv.owns], likes: [...iv.likes], drains: [...iv.drains], stuck: iv.stuck.trim() };
+    p.answers = { owns: [...db.iv.owns], likes: [...db.iv.likes], drains: [...db.iv.drains], stuck: db.iv.stuck.trim() };
   }
-  iv.step += 1;
+  db.iv.step += 1;
   settle();
 };
-Proto.act.ivBack = () => { iv.step -= 1; settle(); };
-Proto.act.ivClose = () => { iv = null; Proto.go("team"); };
+Proto.act.ivBack = () => { db.iv.step -= 1; settle(); };
+Proto.act.ivClose = () => { db.iv = null; Proto.go("team"); };
 
 // ---- Results ----
 const KINDS = [
@@ -383,12 +401,12 @@ document.addEventListener("change", (e) => {
     dutyProgress();
   }
   if (t.dataset.iv) {
-    const set = iv[t.dataset.iv];
-    if (t.checked && t.dataset.iv !== "owns" && set.size >= 3) { t.checked = false; return Proto.toast("Three at most. Untick one first."); }
-    t.checked ? set.add(t.value) : set.delete(t.value);
+    const list = db.iv[t.dataset.iv];
+    if (t.checked && t.dataset.iv !== "owns" && list.length >= 3) { t.checked = false; return Proto.toast("Three at most. Untick one first."); }
+    if (t.checked) list.push(t.value); else list.splice(list.indexOf(t.value), 1);
   }
 });
-document.addEventListener("input", (e) => { if (e.target.dataset.ivText) iv[e.target.dataset.ivText] = e.target.value; });
+document.addEventListener("input", (e) => { if (e.target.dataset.ivText) db.iv[e.target.dataset.ivText] = e.target.value; });
 
 // ---- A finished example. Everyone here is made up. ----
 function loadExample() {
@@ -408,8 +426,8 @@ function loadExample() {
   const said = { service: "mar", preach: "dan", music: "mar", sound: "ben", recruit: "unsure", schedule: "han", kids: "han", youth: "tyl", groups: "lup", visitors: "lup", care: "dan", budget: "pri", building: "sam", comms: "joy", events: "tyl", priorities: "dan", support: "unsure" };
   db.duties = newDuties().map((d) => ({ ...d, owner: said[d.id] }));
   db.decisions = {};
-  iv = null;
+  db.iv = null;
 }
 Proto.act.example = () => { loadExample(); Proto.go("results"); };
 // Adding example=1 to the address opens the finished example straight away.
-if (new URLSearchParams(location.search).has("example")) loadExample();
+if (new URLSearchParams(location.search).has("example") && !cameBack) loadExample();

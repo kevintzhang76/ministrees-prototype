@@ -13,6 +13,26 @@
   const views = cfg.platform === "both" ? ["phone", "web"] : [cfg.platform];
   let view = views[0], os = "ios", stack = [], sheet = null, data = {}, toastTimer;
 
+  // What a tester enters survives a reload, in this browser tab only. "Start over", a new tab, a new
+  // round or changed sample data starts fresh.
+  let saveKey = null, saved = null;
+  const keep = () => { if (saveKey && stack.length) try { sessionStorage.setItem(saveKey, JSON.stringify({ data, stack })); } catch { /* storage is off: nothing is kept */ } };
+  function bringBack(sample) {
+    const text = JSON.stringify(sample), mark = [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) | 0, 0);
+    saveKey = ["prototype", location.pathname, location.search, cfg.round, mark].join("|");
+    try { saved = JSON.parse(sessionStorage.getItem(saveKey)); } catch { saved = null; }
+    if (!saved) return false;
+    for (const k of Object.keys(sample)) delete sample[k];
+    Object.assign(sample, saved.data);
+    return true;
+  }
+  function startOver() {
+    try { sessionStorage.removeItem(saveKey); } catch { /* nothing was kept */ }
+    saveKey = null;
+    location.reload();
+  }
+  addEventListener("pagehide", keep);
+
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
   const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const here = () => stack[stack.length - 1];
@@ -76,6 +96,7 @@
     const fb = $("#feedback");
     if (fb) fb.href = cfg.feedbackUrl.replaceAll("SCREEN", encodeURIComponent(`${screen}, ${view}, round ${cfg.round}`));
     panel();
+    keep();
   }
 
   function show(prev, next, direction) {
@@ -131,11 +152,11 @@
 
   function openSheet(id) {
     closeSheet();
-    sheet = document.getElementById(id);
+    const opened = sheet = document.getElementById(id);
     if (!sheet) return toast(`No sheet called "${id}"`);
     sheet.classList.add("on");
     shade.classList.add("on");
-    setTimeout(() => $("input, select, textarea, button", sheet)?.focus({ preventScroll: true }), calm ? 0 : 340);
+    setTimeout(() => sheet === opened && $("input, select, textarea, button", opened)?.focus({ preventScroll: true }), calm ? 0 : 340);
   }
   function closeSheet() {
     if (!sheet) return;
@@ -189,7 +210,7 @@
     const { screen } = here();
     const states = [...new Set($$("[data-when]", screens.get(screen)).map((p) => p.dataset.when))];
     const testers = el("a", { href: `?test=1&view=${view}`, target: "_blank", textContent: `Open the ${view} app as testers see it` });
-    const reset = el("button", { type: "button", textContent: "Start over", onclick: () => location.reload() });
+    const reset = el("button", { type: "button", textContent: "Start over", onclick: startOver });
     box.replaceChildren(
       el("h1", { textContent: cfg.name }), el("div", { className: "muted", textContent: `Prototype, round ${cfg.round}` }),
       ...(views.length > 1 ? group("App", [["phone", "Phone app"], ["web", "Web app"]], view, (v) => switchLook(v, os)) : []),
@@ -206,7 +227,8 @@
 
   window.Proto = {
     act: {}, go, back, toast, openSheet, closeSheet, setState, refresh: () => render(),
-    data: (d) => { data = d; },
+    // Returns true when a reload brought back what was entered before.
+    data: (d) => { data = d; return bringBack(d); },
     screen: (name, fn) => { renderers[name] = fn; },
   };
 
@@ -226,6 +248,8 @@
     if (query.get("state")) forced[first] = query.get("state");
     history.replaceState({ depth: 0 }, "");
     history.pushState({ depth: 1 }, "");
-    go(first, query.get("id") ?? undefined, { replace: true });
+    const back = (saved?.stack ?? []).filter((s) => screens.has(s.screen) && shown(screens.get(s.screen)));
+    if (back.length) back.forEach((s, i) => go(s.screen, s.id, { replace: i === 0 }));
+    else go(first, query.get("id") ?? undefined, { replace: true });
   });
 })();
