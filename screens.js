@@ -32,7 +32,7 @@ const DUTIES = [
 ];
 const newDuties = () => DUTIES.map(([id, area, name, gift, good]) => ({ id, area, name, gift, good, owner: "" }));
 
-const db = { church: "", people: [], duties: newDuties(), decisions: {}, pick: "", iv: null };
+const db = { church: "", people: [], duties: newDuties(), decisions: {}, pick: "", iv: null, docs: [], rules: [] };
 const cameBack = Proto.data(db);
 
 // ---- Small helpers ----
@@ -57,11 +57,19 @@ const claims = (d) => answered().filter((p) => p.answers.owns.includes(d.id));
 const options = (list, chosen, extra = "") => extra + list.map((p) =>
   `<option value="${h(p.id)}"${p.id === chosen ? " selected" : ""}>${h(p.name)}${isYou(p) ? " (you)" : ""}</option>`).join("");
 
+// ---- Guardrails: what by-laws and other documents say about who may do what ----
+// kind: only (these people), not (these people), ok (someone approves a change), must (a condition). Only confirmed ones count.
+const rulesFor = (d) => db.rules.filter((r) => r.on && r.duty === d.id);
+const ruledOut = (p, d) => rulesFor(d).find((r) => (r.kind === "only" && !r.who.includes(p.id)) || (r.kind === "not" && r.who.includes(p.id)));
+const names = (r) => listOf(r.who.map(person).filter(Boolean).sort((a, b) => isYou(b) - isYou(a)).map((p) => who(p)));
+const ruleText = (r) => ({ only: () => `Only ${names(r)} may own it.`, not: () => `${cap(names(r))} can't own it.`, ok: () => `It only changes hands once ${r.text} approve${/s$/.test(r.text) ? "" : "s"}.`, must: () => `Whoever owns it must ${r.text}.` })[r.kind]();
+const ruleHtml = (r) => `<div class="rule"><p>${h(ruleText(r))}</p>${r.quote ? `<p class="quote">“${h(r.quote)}”</p>` : ""}<p class="muted">${h(r.source || "Added by you")}</p></div>`;
+
 // ---- Working out the results ----
 // Who owns it when the leader and the staff agree. Anything else is a finding or still waiting.
 function agreedOwner(d) {
   const c = claims(d), said = person(d.owner);
-  if (said && c.length === 1 && c[0] === said) return said;
+  if (said && c.length === 1 && c[0] === said && !ruledOut(said, d)) return said;
   return null;
 }
 function finalOwner(d) {
@@ -71,7 +79,8 @@ function finalOwner(d) {
 }
 function findings() {
   const load = new Map(db.people.map((p) => [p, 0]));
-  active().forEach((d) => { const o = agreedOwner(d); if (o) load.set(o, load.get(o) + 1); });
+  // Whoever holds something against a guardrail is still busy with it today.
+  active().forEach((d) => { const c = claims(d), o = person(d.owner); if (o && c.length === 1 && c[0] === o) load.set(o, load.get(o) + 1); });
   const settled = new Map(load); // what people own today; load also counts suggestions made below
   // The leader comes last: this is meant to take work off them.
   const lightest = (list) => [...list].sort((a, b) => isYou(a) - isYou(b) || load.get(a) - load.get(b))[0];
@@ -83,7 +92,11 @@ function findings() {
   for (const d of active()) {
     const c = claims(d), said = person(d.owner);
     let kind, why, first;
-    if (!c.length) {
+    const broken = said && c.every((p) => p === said) && ruledOut(said, d);
+    if (broken) {
+      kind = "broken"; first = [];
+      why = `${who(said, true)} ${verb(said, "own", "owns")} it today, but a guardrail rules that out.`;
+    } else if (!c.length) {
       if (said && !said.answers) { waiting.push({ d, p: said }); continue; }
       kind = "gap"; first = [];
       why = said ? `You said ${who(said)}, but ${isYou(said) ? "you didn't list it in your own answers" : `${who(said)} didn't list it`}.`
@@ -103,18 +116,21 @@ function findings() {
       why = `${who(said, true)} ${verb(said, "own", "owns")} it, but ${verb(said, "say", "says")} ${GIFTS[d.gift]} drains ${verb(said, "you", "them")}.`;
     } else continue;
 
+    const only = rulesFor(d).find((r) => r.kind === "only");
     const pool = everyone.filter((p) => !(kind === "fit" && p === said));
     const keen = (list) => list.filter((p) => likes(p, d) && !drained(p, d));
     const fine = (list) => list.filter((p) => !drained(p, d));
-    const nearby = keen(first);
-    const to = lightest(nearby.length ? nearby : keen(pool).length ? keen(pool) : fine(first).length ? fine(first) : fine(pool));
+    const best = (ok) => { const [f, all] = [first.filter(ok), pool.filter(ok)]; return lightest([keen(f), keen(all), fine(f), fine(all)].find((l) => l.length) ?? []); };
+    const free = best(() => true), to = only ? lightest(only.who.map(person).filter(Boolean)) : best((p) => !ruledOut(p, d));
     let idea;
-    if (!to) idea = "Nobody who has answered is a natural fit. Talk about it at your next staff meeting.";
+    if (only && to) idea = `Give it to ${who(to)}. Your guardrails leave nobody else.`;
+    else if (!to) idea = free ? "Everyone it would suit is ruled out by a guardrail. Take it to your board." : "Nobody who has answered is a natural fit. Talk about it at your next staff meeting.";
     else if (likes(to, d)) {
       const n = settled.get(to);
       idea = `Give it to ${who(to)}. ${who(to, true)} ${verb(to, "say", "says")} ${GIFTS[d.gift]} gives ${verb(to, "you", "them")} energy, and ${verb(to, "you", "they")} have ${n || "no"} settled ${n === 1 ? "duty" : "duties"} today.`;
       if (isYou(to)) idea += " That adds to your own load, so ask who could take something else off you.";
     } else idea = `${isYou(to) ? "Hold it yourself" : `Ask ${who(to)} to hold it`} for now. ${d.gift ? `Nobody who has answered gets energy from ${GIFTS[d.gift]}, so` : "It isn't clear what this takes, so"} treat this as temporary.`;
+    if (to && free && free !== to && ruledOut(free, d) && free !== said) idea += ` ${who(free, true)} would suit it too, but a guardrail rules ${verb(free, "you", "them")} out.`;
     if (to) load.set(to, load.get(to) + 1);
     const talk = [...new Set([...first, said, to].filter((p) => p && !isYou(p)))];
     out.push({ d, kind, why, idea, to, talk });
@@ -126,6 +142,7 @@ function findings() {
 const ICONS = {
   team: '<path d="M10 3h4v4h-4zM3 16h5v4H3zM16 16h5v4h-5zM12 7v5M5.5 16v-4h13v4"/>',
   duties: '<path d="M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11 6.5h9M11 12.5h9M11 18.5h9"/>',
+  rules: '<path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h5"/>',
   results: '<path d="M11 4a7 7 0 1 0 0 14a7 7 0 0 0 0-14zM16 16l5 5M8.5 11l2 2l3.5-4"/>',
 };
 document.querySelectorAll("#tabs button").forEach((b) => {
@@ -138,7 +155,7 @@ function nextStep() {
   const total = db.duties.length, done = dutyDone(), ans = answered().length, all = db.people.length;
   if (all < 2) return { text: "Add the people on your paid staff. Names and rough titles are enough.", action: "" };
   if (done < total) return { text: done ? `You've placed ${done} of ${total} duties.` : "Is everyone here? Next, say who does what. It takes a few minutes.", action: `<button class="button" data-go="duties">${done ? "Carry on with who does what" : "Next: who does what"}</button>` };
-  if (ans < all) return { text: ans ? `${ans} of ${all} people have answered their questions.` : "Your part is done. Now each person answers four questions, you included.", action: ans ? '<button class="button" data-go="results">See results so far</button>' : "" };
+  if (ans < all) return { text: ans ? `${ans} of ${all} people have answered their questions.` : "Your part is done. Now each person answers four questions, you included.", action: ans ? '<button class="button" data-go="results">See results so far</button>' : db.docs.length || db.rules.length ? "" : '<button class="button quiet" data-go="rules">Add by-laws first (optional)</button>' };
   return { text: "Everyone has answered.", action: '<button class="button" data-go="results">See your results</button>' };
 }
 function box(p) {
@@ -216,6 +233,8 @@ Proto.act.removePerson = () => {
   db.people = db.people.filter((p) => p !== gone);
   db.duties.forEach((d) => { if (d.owner === gone.id) d.owner = ""; });
   for (const k of Object.keys(db.decisions)) if (db.decisions[k].to === gone.id) delete db.decisions[k];
+  db.rules.forEach((r) => { if (r.who) r.who = r.who.filter((id) => id !== gone.id); });
+  db.rules = db.rules.filter((r) => !r.who || r.who.length);
   Proto.closeSheet();
   Proto.toast(`${gone.name} removed`);
 };
@@ -250,6 +269,69 @@ Proto.act.addDuty = ({ form }) => {
   if (!form.name.trim()) return Proto.toast("Say what it is");
   db.duties.push({ id: uid(), area: "Your additions", name: form.name.trim(), gift: form.gift || null, good: "", owner: "" });
   Proto.toast("Added under Your additions");
+};
+
+// ---- By-laws and guardrails ----
+const dutyName = (id) => db.duties.find((d) => d.id === id)?.name ?? "";
+// A decision made earlier that a new guardrail doesn't allow is open again.
+const recheck = () => db.duties.forEach((d) => { const p = person(db.decisions[d.id]?.to); if (p && ruledOut(p, d)) delete db.decisions[d.id]; });
+Proto.screen("rules", () => {
+  if (!db.people.length) return "empty";
+  const found = db.rules.filter((r) => !r.on), used = db.rules.filter((r) => r.on);
+  const DOC = { file: "Not read: this prototype doesn't open files. Add what it says below.", sample: "Read. Made up, to show how it works.", read: "Read", note: "Your note. This prototype keeps it, but can't use it in suggestions." };
+  $id("docs").innerHTML = db.docs.length ? `<ul class="list docs">${db.docs.map((d) => `<li><div><strong>${h(d.name)}</strong><span class="muted">${DOC[d.kind]}</span></div>
+    <button class="link" data-act="removeDoc" data-id="${h(d.id)}">Remove<span class="hide"> ${h(d.name)}</span></button></li>`).join("")}</ul>` : "";
+  $id("sample").hidden = db.docs.some((d) => d.kind === "sample" || d.kind === "read");
+  $id("found").innerHTML = found.length ? `<h2>Found in your documents <span class="count">${found.length}</span></h2><p>Check each one. Only what you use counts.</p>
+    <ul class="findings">${found.map((r) => `<li class="finding"><div><h3>${h(dutyName(r.duty))}</h3>${ruleHtml(r)}</div>
+      <div class="decide"><button class="button" data-act="useRule" data-id="${h(r.id)}">Use this<span class="hide"> for ${h(dutyName(r.duty))}</span></button><button class="button quiet" data-act="removeRule" data-id="${h(r.id)}">Ignore</button></div></li>`).join("")}</ul>` : "";
+  $id("used").innerHTML = used.length ? `<h2>Guardrails in use <span class="count">${used.length}</span></h2><p>Suggestions stay within these.</p>
+    <ul class="findings">${used.map((r) => `<li class="finding settled"><div><h3>${h(dutyName(r.duty))}</h3>${ruleHtml(r)}</div>
+      <button class="link" data-act="removeRule" data-id="${h(r.id)}">Remove<span class="hide"> the one for ${h(dutyName(r.duty))}</span></button></li>`).join("")}</ul>` : "";
+  const f = $id("rule-form").elements, was = [f.duty.value, f.who.value, f.source.value];
+  f.duty.innerHTML = active().map((d) => `<option value="${h(d.id)}">${h(d.name)}</option>`).join("");
+  f.who.innerHTML = options(db.people, "");
+  f.source.innerHTML = `<option value="">Nowhere, we just know it</option>${db.docs.filter((d) => d.kind !== "note").map((d) => `<option>${h(d.name)}</option>`).join("")}`;
+  [f.duty, f.who, f.source].forEach((x, i) => { if ([...x.options].some((o) => o.value === was[i])) x.value = was[i]; });
+  ruleFields();
+  return "ready";
+});
+function ruleFields() {
+  const f = $id("rule-form").elements, people = f.kind.value === "only" || f.kind.value === "not";
+  $id("rule-who").hidden = !people;
+  $id("rule-text").hidden = people;
+  $id("rule-text").firstChild.textContent = f.kind.value === "ok" ? "Who approves? " : "They must… ";
+  f.text.placeholder = f.kind.value === "ok" ? "the elders" : "have a background check";
+}
+Proto.act.addRule = ({ form, el }) => {
+  // The shell empties a form afterwards. Keep the document, and everything when something is still missing.
+  const put = (keep) => setTimeout(() => { for (const k of keep) el.elements[k].value = form[k]; ruleFields(); }, 0);
+  const people = form.kind === "only" || form.kind === "not", text = form.text.trim().replace(/\.$/, "");
+  if (!people && !text) { put(["duty", "kind", "source"]); return Proto.toast(form.kind === "ok" ? "Say who approves it" : "Say what they must do or have"); }
+  put(["source"]);
+  const same = form.kind === "not" && db.rules.find((r) => r.on && r.kind === "not" && r.duty === form.duty && r.source === form.source && !r.quote);
+  if (same) same.who = [...new Set([...same.who, form.who])];
+  else db.rules.push({ id: uid(), duty: form.duty, kind: form.kind, ...(people ? { who: [form.who] } : { text }), source: form.source, on: true });
+  recheck();
+  Proto.toast("Added to your guardrails");
+};
+Proto.act.useRule = ({ itemId }) => { db.rules.find((r) => r.id === itemId).on = true; recheck(); };
+Proto.act.removeRule = ({ itemId }) => { db.rules = db.rules.filter((r) => r.id !== itemId); };
+Proto.act.removeDoc = ({ itemId }) => { db.docs = db.docs.filter((d) => d.id !== itemId); db.rules = db.rules.filter((r) => r.doc !== itemId); };
+Proto.act.addNote = ({ form }) => {
+  const text = form.note.trim();
+  if (!text) return Proto.toast("Write something first");
+  db.docs.push({ id: uid(), kind: "note", name: text });
+};
+Proto.act.sample = () => {
+  const doc = uid(), top = leader(), pastors = db.people.filter((p) => p === top || /pastor/i.test(p.role)).map((p) => p.id);
+  db.docs.push({ id: doc, kind: "sample", name: "Sample by-laws" });
+  const add = (duty, kind, more, place, quote) => db.rules.push({ id: uid(), doc, duty, kind, ...more, source: `Sample by-laws, ${place}`, quote, on: false });
+  add("preach", "only", { who: [top.id] }, "Article V, section 2", "The Lead Pastor shall have charge of the pulpit of the church.");
+  add("budget", "not", { who: pastors }, "Article VII, section 4", "No pastor shall receive, count or pay out the funds of the church.");
+  add("care", "ok", { text: "the elders" }, "Article VI, section 3", "Any change in who has the care of members shall be approved by the Elders.");
+  add("kids", "must", { text: "have a current background check" }, "Article IX, section 1", "No person shall lead work with minors without a current background check.");
+  setTimeout(() => $id("found").scrollIntoView({ block: "start", behavior: "smooth" }), 0);
 };
 
 // ---- Staff questions ----
@@ -304,21 +386,23 @@ Proto.act.ivClose = () => { db.iv = null; Proto.go("team"); };
 
 // ---- Results ----
 const KINDS = [
+  ["broken", "It goes against your guardrails"],
   ["gap", "Nobody owns it"],
   ["overlap", "More than one person owns it"],
   ["differ", "You and your staff see it differently"],
   ["fit", "Clear owner, poor fit"],
 ];
 const talkTo = (f) => (f.talk.length ? `<p class="muted">Talk with ${h(listOf(f.talk.map(short)))} before you change anything.</p>` : "");
+const approval = (d) => { const r = rulesFor(d).find((x) => x.kind === "ok"); return r ? `once ${r.text} approve${/s$/.test(r.text) ? "" : "s"}` : "now"; };
 function findingRow(f) {
   const made = db.decisions[f.d.id];
   if (made) {
-    return `<li class="finding settled"><div><h3>${h(f.d.name)}</h3><p>${made.to ? `${h(who(person(made.to), true))} ${verb(person(made.to), "own", "owns")} this now.` : "Skipped for now."}</p></div>
+    return `<li class="finding settled"><div><h3>${h(f.d.name)}</h3><p>${made.to ? `${h(who(person(made.to), true))} ${verb(person(made.to), "own", "owns")} this ${approval(f.d)}.` : "Skipped for now."}</p></div>
       <button class="link" data-act="undo" data-id="${h(f.d.id)}">Undo<span class="hide"> ${h(f.d.name)}</span></button></li>`;
   }
-  return `<li class="finding"><div><h3>${h(f.d.name)}</h3><p>${h(f.why)}</p><p><strong>Suggestion:</strong> ${h(f.idea)}</p>${talkTo(f)}</div>
+  return `<li class="finding"><div><h3>${h(f.d.name)}</h3><p>${h(f.why)}</p><p><strong>Suggestion:</strong> ${h(f.idea)}</p>${rulesFor(f.d).map(ruleHtml).join("")}${talkTo(f)}</div>
     <form class="decide" data-act="assign" data-duty="${h(f.d.id)}">
-      <label class="field">New owner <select name="to" autocomplete="off">${options(db.people, f.to?.id)}</select></label>
+      <label class="field">New owner <select name="to" autocomplete="off">${db.people.map((p) => { const no = ruledOut(p, f.d); return `<option value="${h(p.id)}"${p === f.to ? " selected" : ""}${no ? " disabled" : ""}>${h(p.name)}${isYou(p) ? " (you)" : ""}${no ? ", ruled out" : ""}</option>`; }).join("")}</select></label>
       <button class="button" type="submit">Make owner</button>
       <button class="button quiet" type="button" data-act="skip" data-id="${h(f.d.id)}">Skip</button></form></li>`;
 }
@@ -327,7 +411,7 @@ Proto.screen("results", () => {
   if (!ans.length) return "empty";
   const { out, waiting } = findings(), all = active().length;
   const clear = active().filter((d) => finalOwner(d)).length;
-  const left = db.people.length - ans.length;
+  const left = db.people.length - ans.length, guards = db.rules.filter((r) => r.on).length;
   const matches = ans.filter((p) => !isYou(p)).map((p) => {
     const mine = active().filter((d) => d.owner === p.id), theirs = active().filter((d) => p.answers.owns.includes(d.id));
     return { p, both: mine.filter((d) => theirs.includes(d)).length, any: new Set([...mine, ...theirs]).size };
@@ -335,7 +419,8 @@ Proto.screen("results", () => {
   $id("results-body").innerHTML = `
     <div class="headline"><p><strong>${clear} of ${all}</strong> duties at ${h(db.church)} have one clear owner.</p>
       <div class="meter" role="img" aria-label="${clear} of ${all} duties have one clear owner"><i style="width:${all ? (clear / all) * 100 : 0}%"></i></div>
-      ${left ? `<p class="muted">${left === 1 ? "1 person hasn't" : `${left} people haven't`} answered yet, so this can still change.</p>` : ""}</div>
+      ${left ? `<p class="muted">${left === 1 ? "1 person hasn't" : `${left} people haven't`} answered yet, so this can still change.</p>` : ""}
+      <p>${guards ? `Suggestions stay within your ${guards === 1 ? "guardrail" : `${guards} guardrails`}.` : "Do your by-laws limit who can do what?"} <button class="link" data-go="rules">${guards ? "See them" : "Add them"}</button></p></div>
     ${KINDS.map(([k, title]) => { const list = out.filter((f) => f.kind === k); return list.length ? `<section class="kind ${k}"><h2>${title} <span class="count">${list.length}</span></h2><ul class="findings">${list.map(findingRow).join("")}</ul></section>` : ""; }).join("")}
     ${out.length ? "" : '<div class="card"><h2>No gaps or overlaps found</h2><p>Everyone who has answered agrees with you about who owns what.</p></div>'}
     ${waiting.length ? `<section><h2>Waiting for an answer</h2><p>${h(waiting.map((w) => `${w.d.name} (${who(w.p)})`).join(", "))}</p></section>` : ""}
@@ -345,8 +430,9 @@ Proto.screen("results", () => {
   return "ready";
 });
 Proto.act.assign = ({ form, el }) => {
+  if (!person(form.to)) return Proto.toast("Your guardrails rule everyone out");
   db.decisions[el.dataset.duty] = { to: form.to };
-  Proto.toast(`${who(person(form.to), true)} ${verb(person(form.to), "own", "owns")} it now`);
+  Proto.toast(`${who(person(form.to), true)} ${verb(person(form.to), "own", "owns")} it ${approval(db.duties.find((d) => d.id === el.dataset.duty))}`);
 };
 Proto.act.skip = ({ itemId }) => { db.decisions[itemId] = { to: null }; };
 Proto.act.undo = ({ itemId }) => { delete db.decisions[itemId]; };
@@ -360,14 +446,16 @@ Proto.screen("role", ({ id }) => {
   const handed = active().filter((d) => finalOwner(d) && finalOwner(d) !== p && (d.owner === p.id || a?.owns.includes(d.id)));
   const suits = owns.filter((d) => a?.likes.includes(d.gift)).map((d) => d.name);
   const tires = owns.filter((d) => a?.drains.includes(d.gift)).map((d) => d.name);
+  const barred = db.rules.filter((r) => r.on && r.kind === "not" && r.who.includes(p.id));
   const words = (list) => (list?.length ? cap(listOf(list.map((g) => GIFTS[g]))) : "Nothing picked");
   el.innerHTML = `
     <div class="role-head"><h2>${h(p.name)}</h2><p class="muted">${h(p.role || "No title yet")}${p.boss ? `, reports to ${h(person(p.boss).name)}` : ""}</p></div>
     <div class="columns role-columns"><div>
       <h3>Owns</h3>
-      ${owns.length ? `<ul class="list">${owns.map((d) => `<li class="owned"><strong>${h(d.name)}</strong><span>${d.good ? h(d.good) : "Agree together what good looks like."}</span></li>`).join("")}</ul>` : `<p>Nothing is settled yet.</p>`}
+      ${owns.length ? `<ul class="list">${owns.map((d) => `<li class="owned"><strong>${h(d.name)}</strong><span>${d.good ? h(d.good) : "Agree together what good looks like."}</span>${rulesFor(d).map(ruleHtml).join("")}</li>`).join("")}</ul>` : `<p>Nothing is settled yet.</p>`}
       ${open.length ? `<h3>Still to settle</h3><ul class="plain">${open.map((d) => `<li>${h(d.name)}</li>`).join("")}</ul>${answered().length ? '<button class="link" data-go="results">Settle these in Results</button>' : ""}` : ""}
       ${handed.length ? `<h3>No longer theirs</h3><ul class="plain">${handed.map((d) => `<li>${h(d.name)}, now with ${h(who(finalOwner(d)))}</li>`).join("")}</ul>` : ""}
+      ${barred.length ? `<h3>Ruled out by a guardrail</h3><ul class="plain">${barred.map((r) => `<li>${h(dutyName(r.duty))}<span class="muted"> (${h(r.source || "added by you")})</span></li>`).join("")}</ul>` : ""}
     </div><div>
       ${a ? `<h3>Gets energy from</h3><p>${h(words(a.likes))}</p><h3>Worn out by</h3><p>${h(words(a.drains))}</p>
         ${suits.length ? `<h3>Suits ${verb(p, "you", "them")}</h3><p>${h(suits.join("; "))}</p>` : ""}${tires.length ? `<h3>Likely to wear ${verb(p, "you", "them")} out</h3><p>${h(tires.join("; "))}</p>` : ""}
@@ -394,6 +482,13 @@ Proto.act.choose = ({ itemId }) => { db.pick = itemId; };
 // ---- Typing and ticking, saved without redrawing the page ----
 document.addEventListener("change", (e) => {
   const t = e.target;
+  if (t.id === "doc-files") { // only the names are kept: a church's papers stay on this computer
+    db.docs.push(...[...t.files].map((f) => ({ id: uid(), kind: "file", name: f.name })));
+    t.value = "";
+    Proto.refresh();
+    $id("rule-form").elements.source.value = db.docs.at(-1)?.name ?? "";
+  }
+  if (t.id === "rule-kind") ruleFields();
   if (t.dataset.duty && t.tagName === "SELECT") {
     db.duties.find((d) => d.id === t.dataset.duty).owner = t.value;
     delete db.decisions[t.dataset.duty];
@@ -427,6 +522,16 @@ function loadExample() {
   db.duties = newDuties().map((d) => ({ ...d, owner: said[d.id] }));
   db.decisions = {};
   db.iv = null;
+  db.docs = [{ id: "laws", kind: "read", name: "Cedar Grove by-laws 2019.pdf" }, { id: "book", kind: "read", name: "Staff handbook.docx" }];
+  const R = (id, doc, duty, kind, more, place, quote) => ({ id, doc, duty, kind, ...more, source: `${doc === "laws" ? "By-laws" : "Staff handbook"}, ${place}`, quote, on: true });
+  db.rules = [
+    R("r1", "laws", "preach", "only", { who: ["dan"] }, "Article V, section 2", "The Lead Pastor shall have charge of the pulpit of the church."),
+    R("r2", "laws", "budget", "not", { who: ["dan", "mar", "tyl", "lup"] }, "Article VII, section 4", "No pastor shall receive, count or pay out the funds of the church."),
+    R("r3", "laws", "care", "ok", { text: "the elders" }, "Article VI, section 3", "Any change in who has the care of members shall be approved by the Elders."),
+    R("r4", "book", "recruit", "not", { who: ["han"] }, "page 9", "The kids director holds no church-wide duty, so that children's rooms are always covered."),
+    R("r5", "book", "building", "not", { who: ["sam"] }, "page 14", "Part-time staff do not have sole charge of the building or its keys."),
+    R("r6", "book", "kids", "must", { text: "have a current background check" }, "page 3", "Anyone who leads work with minors has a current background check."),
+  ];
 }
 Proto.act.example = () => { loadExample(); Proto.go("results"); };
 // Adding example=1 to the address opens the finished example straight away.

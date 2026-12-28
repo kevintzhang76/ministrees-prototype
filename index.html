@@ -86,6 +86,45 @@
         </div>
       </section>
 
+      <section class="screen" data-screen="rules" data-title="By-laws and guardrails" data-tab="By-laws">
+        <div data-when="ready">
+          <p class="lead">Do your by-laws, policies or job descriptions say who may or may not do something? Add them, and suggestions will stay within them. You can skip this and come back.</p>
+          <div class="card">
+            <h2>Add documents</h2>
+            <p>By-laws, a staff handbook, job descriptions, a policy from your denomination.</p>
+            <div class="upload"><label class="button file">Choose files<input type="file" id="doc-files" multiple accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.pages"></label>
+              <button class="button quiet" type="button" id="sample" data-act="sample">Try it with sample by-laws</button></div>
+            <p class="muted">Files stay on your computer. This prototype only shows their names. It never opens or sends them.</p>
+            <form data-act="addNote">
+              <label class="field">Anything else to know? <textarea name="note" rows="3" autocomplete="off" inputmode="text" placeholder="Our office manager goes part-time in March"></textarea></label>
+              <button class="button quiet" type="submit">Add note</button>
+            </form>
+          </div>
+          <div id="docs"></div>
+          <section id="found"></section>
+          <section id="used"></section>
+          <form class="card add-row" data-act="addRule" id="rule-form">
+            <h2>Add a guardrail yourself</h2>
+            <div class="fields">
+              <label class="field">What is it about? <select name="duty" autocomplete="off"></select></label>
+              <label class="field">What does it say? <select name="kind" id="rule-kind" autocomplete="off">
+                <option value="not">This person can't own it</option><option value="only">Only this person may own it</option>
+                <option value="ok">A change needs approval</option><option value="must">The owner must have or do something</option></select></label>
+              <label class="field" id="rule-who">Who? <select name="who" autocomplete="off"></select></label>
+              <label class="field" id="rule-text" hidden>Who approves? <input name="text" autocomplete="off" inputmode="text" enterkeyhint="done"></label>
+              <label class="field">Where does it say so? <select name="source" autocomplete="off"></select></label>
+              <button class="button" type="submit">Add</button>
+            </div>
+          </form>
+          <p class="muted">This helps you plan. It isn't legal advice, so check the wording with your board.</p>
+        </div>
+        <div data-when="empty" class="message">
+          <h2>Add your team first</h2>
+          <p>Guardrails are about who may do what, so start with your people.</p>
+          <button class="button" data-go="team">Go to your team</button>
+        </div>
+      </section>
+
       <section class="screen" data-screen="interview" data-title="Staff questions">
         <div id="interview-body"></div>
       </section>

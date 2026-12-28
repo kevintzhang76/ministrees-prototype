@@ -76,7 +76,7 @@ body.web:has(#tabs) .screen[data-screen="interview"] { top: 0; left: 0; }
 .meter { max-width: 520px; height: 12px; margin-bottom: 12px; border-radius: 6px; background: var(--line); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--fit); }
 .kind { margin: 34px 0; }
-.kind.gap { --kind: var(--gap); } .kind.overlap { --kind: var(--overlap); } .kind.differ { --kind: var(--differ); } .kind.fit { --kind: var(--fit); }
+.kind.broken { --kind: var(--danger); } .kind.gap { --kind: var(--gap); } .kind.overlap { --kind: var(--overlap); } .kind.differ { --kind: var(--differ); } .kind.fit { --kind: var(--fit); }
 .kind > h2 { color: var(--kind); margin-bottom: 10px; }
 .count { font-family: var(--font); font-weight: 500; font-variant-numeric: tabular-nums; }
 .findings { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); }
@@ -110,3 +110,22 @@ body.web .screen[data-screen="interview"] .bar { max-width: 804px; }
 #results-body > section > h2 { margin-bottom: 10px; }
 /* A wide window is there for the org chart */
 body.web .screen[data-screen="team"] :is(.bar, .scroll) { max-width: 1600px; }
+
+/* By-laws and guardrails */
+.upload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0; }
+body .upload .file { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+#rule-form .fields { grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); }
+.file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.file:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.docs { margin: 18px 0; }
+.docs li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 16px; }
+.docs strong, .docs .muted { display: block; overflow-wrap: anywhere; }
+#found:not(:empty), #used:not(:empty) { margin: 30px 0; }
+#found h2, #used h2 { margin-bottom: 4px; }
+.rule { margin: 8px 0 10px; padding-left: 12px; border-left: 3px solid var(--accent); }
+.rule p, .finding .rule p { margin: 0 0 2px; color: var(--text); }
+.rule .muted, .finding .rule .muted { color: var(--muted); font-size: 15px; }
+.rule .quote { font-family: var(--font-display); font-style: italic; }
+.owned .rule { margin-bottom: 2px; }
+.decide .button { width: 100%; }
+[data-screen="rules"] .add-row { margin-top: 30px; }
