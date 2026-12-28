@@ -32,8 +32,11 @@ const DUTIES = [
 ];
 const newDuties = () => DUTIES.map(([id, area, name, gift, good]) => ({ id, area, name, gift, good, owner: "" }));
 
-const db = { church: "", people: [], duties: newDuties(), decisions: {}, pick: "", iv: null, docs: [], rules: [] };
+const db = { church: "", people: [], duties: newDuties(), decisions: {}, pick: "", iv: null, docs: [], rules: [], ideas: [] };
 const cameBack = Proto.data(db);
+db.docs.forEach((d) => { if (d.kind === "reading") Object.assign(d, { kind: "failed", why: "A refresh stopped the reading." }); });
+let reader = null; // reader.mjs fills this in, on the owner's computer only (node prototype/local.mjs). The public page can't read or send files
+const onRules = () => document.querySelector(".screen.on")?.dataset.screen === "rules";
 
 // ---- Small helpers ----
 const $id = (x) => document.getElementById(x);
@@ -62,8 +65,8 @@ const options = (list, chosen, extra = "") => extra + list.map((p) =>
 const rulesFor = (d) => db.rules.filter((r) => r.on && r.duty === d.id);
 const ruledOut = (p, d) => rulesFor(d).find((r) => (r.kind === "only" && !r.who.includes(p.id)) || (r.kind === "not" && r.who.includes(p.id)));
 const names = (r) => listOf(r.who.map(person).filter(Boolean).sort((a, b) => isYou(b) - isYou(a)).map((p) => who(p)));
-const ruleText = (r) => ({ only: () => `Only ${names(r)} may own it.`, not: () => `${cap(names(r))} can't own it.`, ok: () => `It only changes hands once ${r.text} approve${/s$/.test(r.text) ? "" : "s"}.`, must: () => `Whoever owns it must ${r.text}.` })[r.kind]();
-const ruleHtml = (r) => `<div class="rule"><p>${h(ruleText(r))}</p>${r.quote ? `<p class="quote">“${h(r.quote)}”</p>` : ""}<p class="muted">${h(r.source || "Added by you")}</p></div>`;
+const ruleText = (r) => ({ only: () => `Only ${names(r)} may own it.`, not: () => `${cap(names(r))} can't own it.`, ok: () => `It only changes hands once it's approved by ${r.text}.`, must: () => `Whoever owns it must ${r.text}.` })[r.kind]();
+const ruleHtml = (r) => `<div class="rule"><p>${h(ruleText(r))}</p>${r.quote ? `<p class="quote">“${h(r.quote)}”</p>` : ""}<p class="muted">${h(r.source || "Added by you")}</p>${r.warn ? `<p class="warn">${h(r.warn)}</p>` : ""}</div>`;
 
 // ---- Working out the results ----
 // Who owns it when the leader and the staff agree. Anything else is a finding or still waiting.
@@ -278,8 +281,9 @@ const recheck = () => db.duties.forEach((d) => { const p = person(db.decisions[d
 Proto.screen("rules", () => {
   if (!db.people.length) return "empty";
   const found = db.rules.filter((r) => !r.on), used = db.rules.filter((r) => r.on);
-  const DOC = { file: "Not read: this prototype doesn't open files. Add what it says below.", sample: "Read. Made up, to show how it works.", read: "Read", note: "Your note. This prototype keeps it, but can't use it in suggestions." };
-  $id("docs").innerHTML = db.docs.length ? `<ul class="list docs">${db.docs.map((d) => `<li><div><strong>${h(d.name)}</strong><span class="muted">${DOC[d.kind]}</span></div>
+  const DOC = { file: "Not read: this prototype doesn't open files. Add what it says below.", sample: "Read. Made up, to show how it works.", read: "Read", note: "Your note. This prototype keeps it, but can't use it in suggestions.", reading: "Claude is reading it. This takes up to two minutes; you can carry on meanwhile." };
+  $id("docs").innerHTML = db.docs.length ? `<ul class="list docs">${db.docs.map((d) => `<li><div><strong>${h(d.name)}</strong><span class="muted"${d.kind === "reading" ? ' role="status"' : ""}>${h(d.kind === "failed" ? `Not read. ${d.why}` : d.said ?? DOC[d.kind])}</span></div>
+    ${d.kind === "failed" && reader?.has(d.id) ? `<button class="link" data-act="readAgain" data-id="${h(d.id)}">Try again</button>` : ""}
     <button class="link" data-act="removeDoc" data-id="${h(d.id)}">Remove<span class="hide"> ${h(d.name)}</span></button></li>`).join("")}</ul>` : "";
   $id("sample").hidden = db.docs.some((d) => d.kind === "sample" || d.kind === "read");
   $id("found").innerHTML = found.length ? `<h2>Found in your documents <span class="count">${found.length}</span></h2><p>Check each one. Only what you use counts.</p>
@@ -288,6 +292,11 @@ Proto.screen("rules", () => {
   $id("used").innerHTML = used.length ? `<h2>Guardrails in use <span class="count">${used.length}</span></h2><p>Suggestions stay within these.</p>
     <ul class="findings">${used.map((r) => `<li class="finding settled"><div><h3>${h(dutyName(r.duty))}</h3>${ruleHtml(r)}</div>
       <button class="link" data-act="removeRule" data-id="${h(r.id)}">Remove<span class="hide"> the one for ${h(dutyName(r.duty))}</span></button></li>`).join("")}</ul>` : "";
+  $id("ideas").innerHTML = db.ideas.length ? `<h2>Suggestions from your documents <span class="count">${db.ideas.length}</span></h2>
+    <ul class="findings">${db.ideas.map((x) => `<li class="finding"><div>${x.name ? `<h3>Add “${h(x.name)}” to who does what</h3>` : ""}<p>${h(x.name ? (person(x.who) ? `Your documents give this to ${who(person(x.who))}. It isn't on your list yet.` : "Your documents ask for it, and it isn't on your list yet.") : x.text)}</p>
+      <div class="rule"><p class="quote">“${h(x.quote)}”</p><p class="muted">${h(x.source)}</p>${x.warn ? `<p class="warn">${h(x.warn)}</p>` : ""}</div></div>
+      <div class="decide">${x.name ? `<button class="button" data-act="useDuty" data-id="${h(x.id)}">Add it</button>` : ""}<button class="button quiet" data-act="dropIdea" data-id="${h(x.id)}">${x.name ? "Ignore" : "Done"}</button></div></li>`).join("")}</ul>` : "";
+  $id("files-note").textContent = reader ? "Claude reads what you add. For that it is sent to Anthropic, with your staff's first names, roles and duties. Only what it finds is kept, in this browser tab." : "Files stay on your computer. This prototype only shows their names. It never opens or sends them.";
   const f = $id("rule-form").elements, was = [f.duty.value, f.who.value, f.source.value];
   f.duty.innerHTML = active().map((d) => `<option value="${h(d.id)}">${h(d.name)}</option>`).join("");
   f.who.innerHTML = options(db.people, "");
@@ -317,12 +326,23 @@ Proto.act.addRule = ({ form, el }) => {
 };
 Proto.act.useRule = ({ itemId }) => { db.rules.find((r) => r.id === itemId).on = true; recheck(); };
 Proto.act.removeRule = ({ itemId }) => { db.rules = db.rules.filter((r) => r.id !== itemId); };
-Proto.act.removeDoc = ({ itemId }) => { db.docs = db.docs.filter((d) => d.id !== itemId); db.rules = db.rules.filter((r) => r.doc !== itemId); };
+Proto.act.removeDoc = ({ itemId }) => { db.docs = db.docs.filter((d) => d.id !== itemId); db.rules = db.rules.filter((r) => r.doc !== itemId); db.ideas = db.ideas.filter((x) => x.doc !== itemId); reader?.drop(itemId); };
 Proto.act.addNote = ({ form }) => {
   const text = form.note.trim();
   if (!text) return Proto.toast("Write something first");
-  db.docs.push({ id: uid(), kind: "note", name: text });
+  const d = { id: uid(), kind: "note", name: text };
+  db.docs.push(d);
+  reader?.read(d, { note: text });
 };
+Proto.act.dropIdea = ({ itemId }) => { db.ideas = db.ideas.filter((x) => x.id !== itemId); };
+Proto.act.useDuty = ({ itemId }) => {
+  const x = db.ideas.find((i) => i.id === itemId);
+  db.duties.push({ id: uid(), area: "From your documents", name: x.name, gift: x.gift || null, good: "", owner: person(x.who) ? x.who : "" });
+  db.ideas = db.ideas.filter((i) => i !== x);
+  Proto.toast("Added to Who does what");
+};
+
+Proto.act.readAgain = ({ itemId }) => { reader.again(db.docs.find((d) => d.id === itemId)); };
 Proto.act.sample = () => {
   const doc = uid(), top = leader(), pastors = db.people.filter((p) => p === top || /pastor/i.test(p.role)).map((p) => p.id);
   db.docs.push({ id: doc, kind: "sample", name: "Sample by-laws" });
@@ -393,7 +413,7 @@ const KINDS = [
   ["fit", "Clear owner, poor fit"],
 ];
 const talkTo = (f) => (f.talk.length ? `<p class="muted">Talk with ${h(listOf(f.talk.map(short)))} before you change anything.</p>` : "");
-const approval = (d) => { const r = rulesFor(d).find((x) => x.kind === "ok"); return r ? `once ${r.text} approve${/s$/.test(r.text) ? "" : "s"}` : "now"; };
+const approval = (d) => { const r = rulesFor(d).find((x) => x.kind === "ok"); return r ? `once it's approved by ${r.text}` : "now"; };
 function findingRow(f) {
   const made = db.decisions[f.d.id];
   if (made) {
@@ -483,7 +503,11 @@ Proto.act.choose = ({ itemId }) => { db.pick = itemId; };
 document.addEventListener("change", (e) => {
   const t = e.target;
   if (t.id === "doc-files") { // only the names are kept: a church's papers stay on this computer
-    db.docs.push(...[...t.files].map((f) => ({ id: uid(), kind: "file", name: f.name })));
+    for (const f of t.files) {
+      const d = { id: uid(), kind: "file", name: f.name };
+      db.docs.push(d);
+      reader?.file(d, f);
+    }
     t.value = "";
     Proto.refresh();
     $id("rule-form").elements.source.value = db.docs.at(-1)?.name ?? "";
@@ -522,6 +546,7 @@ function loadExample() {
   db.duties = newDuties().map((d) => ({ ...d, owner: said[d.id] }));
   db.decisions = {};
   db.iv = null;
+  db.ideas = [];
   db.docs = [{ id: "laws", kind: "read", name: "Cedar Grove by-laws 2019.pdf" }, { id: "book", kind: "read", name: "Staff handbook.docx" }];
   const R = (id, doc, duty, kind, more, place, quote) => ({ id, doc, duty, kind, ...more, source: `${doc === "laws" ? "By-laws" : "Staff handbook"}, ${place}`, quote, on: true });
   db.rules = [

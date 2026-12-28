@@ -92,9 +92,9 @@
           <div class="card">
             <h2>Add documents</h2>
             <p>By-laws, a staff handbook, job descriptions, a policy from your denomination.</p>
-            <div class="upload"><label class="button file">Choose files<input type="file" id="doc-files" multiple accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.pages"></label>
+            <div class="upload"><label class="button file">Choose files<input type="file" id="doc-files" multiple accept=".pdf,.doc,.docx,.txt,.rtf,.odt"></label>
               <button class="button quiet" type="button" id="sample" data-act="sample">Try it with sample by-laws</button></div>
-            <p class="muted">Files stay on your computer. This prototype only shows their names. It never opens or sends them.</p>
+            <p class="muted" id="files-note"></p>
             <form data-act="addNote">
               <label class="field">Anything else to know? <textarea name="note" rows="3" autocomplete="off" inputmode="text" placeholder="Our office manager goes part-time in March"></textarea></label>
               <button class="button quiet" type="submit">Add note</button>
@@ -102,6 +102,7 @@
           </div>
           <div id="docs"></div>
           <section id="found"></section>
+          <section id="ideas"></section>
           <section id="used"></section>
           <form class="card add-row" data-act="addRule" id="rule-form">
             <h2>Add a guardrail yourself</h2>
